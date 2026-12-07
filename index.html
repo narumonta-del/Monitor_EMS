@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E2E EMS Monitor 2026</title>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--navy:#0b2e8c;--or:#ff7043;--blue:#dff1fb;--pink:#fbe3e0;--gray:#b9b9b9;--red:#d32f2f;--amb:#f9a825}
+*{box-sizing:border-box}body{margin:0;font-family:Sarabun,system-ui,sans-serif;background:#f4f5f7;color:#222;font-size:14px}
+header{background:var(--navy);color:#fff;padding:14px 20px;border-bottom:6px solid var(--or)}
+header h1{margin:0;font-size:24px}header small{opacity:.8}
+.f{display:flex;flex-wrap:wrap;gap:10px;padding:12px 20px;background:#fff;align-items:end}
+.f label{display:flex;flex-direction:column;font-size:12px;color:#555;gap:2px}
+.f input,.f select,.f button{padding:6px 8px;border:1px solid #bbb;border-radius:6px;font:inherit}
+.f button{background:var(--navy);color:#fff;border:0;cursor:pointer}
+#st{padding:8px 20px;color:var(--red)}
+.cards{display:flex;flex-wrap:wrap;gap:12px;padding:12px 20px}
+.c{flex:1 1 150px;background:var(--blue);border-radius:10px;padding:10px 14px;box-shadow:0 1px 4px #0003}
+.c.p{background:var(--pink)}.c span{font-size:12px;color:#444}.c b{display:block;font-size:26px}
+.c.r b{color:var(--red)}.c.a b{color:#b57d00}
+nav{display:flex;gap:6px;padding:0 20px}
+nav button{padding:8px 16px;border:0;background:var(--gray);border-radius:8px 8px 0 0;cursor:pointer;font:inherit;font-weight:600}
+nav button.on{background:var(--or);color:#fff}
+main{padding:0 20px 30px}.pn{display:none;background:#fff;padding:14px;border-radius:0 8px 8px 8px}.pn.on{display:block}
+h3{margin:14px 0 6px;background:var(--gray);padding:6px 10px;font-size:15px}
+.br{display:flex;align-items:center;gap:8px;margin:3px 0}.br span{width:200px;text-align:right;font-size:12px}
+.br i{display:block;height:16px;background:var(--or);border-radius:2px}.br b{font-size:12px}
+table{border-collapse:collapse;width:100%;font-size:12px}th{background:#eee;text-align:left}th,td{padding:4px 8px;border-bottom:1px solid #eee}
+.L{color:var(--red);font-weight:700}.W{color:#b57d00;font-weight:700}
+details{margin:2px 0}summary{cursor:pointer}.ids{font-size:11px;color:#444;word-break:break-all}
+</style></head><body>
+<header><h1>E2E EMS Monitor 2026</h1><small id="sub"></small></header>
+<div class="f">
+<label>EMA ตั้งแต่<input type="date" id="d1"></label><label>ถึง<input type="date" id="d2"></label>
+<label>วันนี้ (As of)<input type="date" id="asof"></label>
+<label>Zone<select id="zone"></select></label><label>Country<select id="cty"></select></label>
+<button id="rl">โหลดข้อมูลใหม่</button></div>
+<div id="st"></div><div class="cards" id="cards"></div>
+<nav><button class="on" data-t="p1">Leg1</button><button data-t="p2">Leg2 Pre Alert</button><button data-t="p3">Leg3</button></nav>
+<main><div class="pn on" id="p1"></div><div class="pn" id="p2"></div><div class="pn" id="p3"></div></main>
+<script>
+// ===== ตั้งค่า =====
+const ID='1s6tA8QQLkLuEY3sp-8vPX6L726hQM8H3oXoKIpFPmdQ';
+const TABS=['Data','STD Leg1','STD Leg2','STD Leg3','Post code'];
+// วันหยุดราชการไทย 2026 (ประมาณการ — ตรวจสอบกับประกาศทางการก่อนใช้งาน)
+const HOL=['2026-01-01','2026-03-03','2026-04-06','2026-04-13','2026-04-14','2026-04-15','2026-05-01','2026-05-04','2026-06-01','2026-06-03','2026-07-28','2026-07-29','2026-07-30','2026-08-12','2026-10-13','2026-10-23','2026-12-07','2026-12-10','2026-12-31'];
+// ===== ฟังก์ชันช่วย =====
+const $=i=>document.getElementById(i),HS=new Set(HOL);
+const esc=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const P=s=>{const m=/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T](\d{1,2}):(\d{2}))?/.exec((s||'').trim());return m?new Date(+m[3],m[2]-1,+m[1],+(m[4]||0),+(m[5]||0)):null};
+const D0=d=>new Date(d.getFullYear(),d.getMonth(),d.getDate());
+const cal=(a,b)=>Math.round((D0(b)-D0(a))/864e5);
+const key=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const fm=d=>d?key(d)+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'):'';
+function wd(a,b){let n=0;const e=D0(b);for(let x=new Date(a.getFullYear(),a.getMonth(),a.getDate()+1);x<=e;x.setDate(x.getDate()+1)){const w=x.getDay();if(w&&w<6&&!HS.has(key(x)))n++}return n}
+function csv(t){const r=[];let w=[],f='',q=0;for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c=='"'){if(t[i+1]=='"'){f+='"';i++}else q=0}else f+=c}else if(c=='"')q=1;else if(c==','){w.push(f);f=''}else if(c=='\n'){w.push(f);r.push(w);w=[];f=''}else if(c!='\r')f+=c}if(f||w.length){w.push(f);r.push(w)}return r}
+const get=async n=>{const r=await fetch(`https://docs.google.com/spreadsheets/d/${ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(n)}`);if(!r.ok)throw Error(n+' ('+r.status+')');return csv(await r.text())};
+const grp=(a,f)=>{const m=new Map();a.forEach(x=>{const k=f(x);m.set(k,(m.get(k)||0)+1)});return[...m].sort((x,y)=>y[1]-x[1])};
+const bars=(rows)=>{const mx=Math.max(1,...rows.map(r=>r[1]));return rows.map(([k,v])=>`<div class=br><span>${esc(k)}</span><i style="width:${v/mx*60}%"></i><b>${v}</b></div>`).join('')||'<i>ไม่มีข้อมูล</i>'};
+const card=(l,v,c='')=>`<div class="c ${c}"><span>${l}</span><b>${v.toLocaleString()}</b></div>`;
+const tbl=(h,r)=>`<table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${r.map(x=>`<tr>${x.map(y=>`<td>${y}</td>`).join('')}</tr>`).join('')}</table>`;
+// ===== ข้อมูล =====
+let RAW=[],L1=[],L2=new Map(),L3=new Map(),PC=new Map(),c1=new Map();
+const l1of=o=>{if(!c1.has(o))c1.set(o,L1.find(x=>o>=x.lo&&o<=x.hi)||null);return c1.get(o)};
+async function load(){
+  $('st').textContent='กำลังโหลดข้อมูล...';
+  try{
+    const [d,a,b,c,p]=await Promise.all(TABS.map(get));c1=new Map();
+    L1=a.slice(1).filter(r=>r[1]).map(r=>({z:r[0],lo:r[1].trim(),hi:r[2].trim(),std:+r[3]}));
+    L2=new Map(b.slice(1).filter(r=>r[1]).map(r=>[r[1].trim(),{pre:+r[3],dist:+r[4]}]));
+    L3=new Map(c.slice(1).filter(r=>r[0]).map(r=>[r[0].trim(),{min:+r[1],max:+r[2],name:r[3],zone:r[4]}]));
+    let ni=p[0].findIndex((x,i)=>i!=1&&/ปณ|ที่ทำการ|name|office|ชื่อ/i.test(x));if(ni<0)ni=2;
+    PC=new Map(p.slice(1).filter(r=>r[1]).map(r=>[r[1].trim(),{n:r[ni],s:r[0]}]));
+    RAW=d.slice(1).filter(r=>r[2]).map(r=>({id:r[2],cc:(r[1]||'').trim(),ib:(r[4]||'').trim(),org:(r[5]||'').trim(),ema:P(r[6]),exx:P(r[8]),emc:P(r[9]),emd:P(r[12]),emh:P(r[13]),emi:P(r[14])}));
+    const zs=[...new Set([...L3.values()].map(x=>x.zone))].sort();
+    $('zone').innerHTML='<option value="">ทุก Zone</option>'+zs.map(z=>`<option>${z}</option>`).join('');
+    fillCty();$('st').textContent='';refresh();
+  }catch(e){$('st').textContent='โหลดไม่สำเร็จ: '+e.message+' — ตรวจสอบว่าชีทแชร์เป็น "ทุกคนที่มีลิงก์ดูได้" และชื่อแท็บถูกต้อง'}
+}
+function fillCty(){const z=$('zone').value;$('cty').innerHTML='<option value="">ทุกประเทศ</option>'+[...L3].filter(([k,v])=>!z||v.zone==z).sort((a,b)=>a[1].name.localeCompare(b[1].name)).map(([k,v])=>`<option value="${k}">${esc(v.name)}</option>`).join('')}
+// ===== คำนวณและแสดงผล =====
+function refresh(){
+  const [y,m,dd]=$('asof').value.split('-').map(Number),asOf=new Date(y,m-1,dd);
+  const f1=$('d1').value?new Date($('d1').value+'T00:00'):null,f2=$('d2').value?new Date($('d2').value+'T23:59'):null,z=$('zone').value,cc=$('cty').value;
+  const S={t:0,e:0,n:0,x:0,c:0},R1=[],R2=[],R3=[];let u1=0;
+  for(const it of RAW){
+    const g3=L3.get(it.cc);
+    if(f1&&(!it.ema||it.ema<f1))continue;if(f2&&(!it.ema||it.ema>f2))continue;
+    if(z&&(!g3||g3.zone!=z))continue;if(cc&&it.cc!=cc)continue;
+    S.t++;it.ema?S.e++:S.n++;if(it.exx)S.x++;if(it.ema&&!it.emc)S.c++;
+    // Leg1: นับวันทำการ ไม่รวมวัน EMA; ยังไม่มี EMC เทียบกับวันนี้; ตัดชิ้น EXX
+    if(it.ema&&!it.exx&&it.org){const g=l1of(it.org);if(!g)u1++;else{const days=wd(it.ema,it.emc||asOf);R1.push({it,days,std:g.std,z:g.z,late:days>g.std,open:!it.emc,pc:(PC.get(it.org)||{n:it.org}).n,sub:(PC.get(it.org)||{s:'ไม่พบใน Post code'}).s})}}
+    // Leg2: มี EMC ยังไม่มี EMD; วันปฏิทิน; ถึง Pre Alert ขึ้นไป
+    if(it.emc&&!it.emd&&it.ib){const s=L2.get(it.ib);if(s){const days=cal(it.emc,asOf);if(days>=s.pre)R2.push({it,days,s,late:days>s.dist})}}
+    // Leg3: EMD → EMH/EMI (อันที่มาก่อน); ไม่นับวัน EMD; เทียบ STD Min
+    if(it.emd&&g3){const e=[it.emh,it.emi].filter(Boolean).sort((a,b)=>a-b)[0];const days=cal(it.emd,e||asOf);R3.push({it,days,min:g3.min,late:days>g3.min,open:!e,name:g3.name})}
+  }
+  $('sub').textContent='ข้อมูล ณ '+key(asOf);
+  $('cards').innerHTML=card('Total Items',S.t)+card('Meas. Items (มี EMA)',S.e)+card('No EMA (ไม่มี EMA)',S.n,'p')+card('EXX',S.x,'p')+card('No EMC (มี EMA ไม่มี EMC)',S.c,'p');
+  const l1=R1.filter(r=>r.late);
+  $('p1').innerHTML=`<div class=cards>${card('ชิ้นที่ประเมิน',R1.length)}${card('Late',l1.length,'r')}${card('Late ที่ยังไม่มี EMC',l1.filter(r=>r.open).length,'r')}${card('On-time %',R1.length?Math.round(100-l1.length/R1.length*1000)/10:0)}</div>
+  <h3>Late แยกตามสังกัด</h3>${bars(grp(l1,r=>r.sub))}<h3>Late แยกตามที่ทำการ (ปณ.) — 15 อันดับ</h3>${bars(grp(l1,r=>r.pc).slice(0,15))}
+  <h3>รายการ Late (สูงสุด 100 ชิ้น)</h3>${tbl(['Item ID','สังกัด','ปณ.','EMA','EMC','วันทำการ','STD'],l1.sort((a,b)=>b.days-a.days).slice(0,100).map(r=>[r.it.id,esc(r.sub),esc(r.pc),fm(r.it.ema),fm(r.it.emc)||'<span class=W>ยังไม่มี</span>',`<span class=L>${r.days}</span>`,r.std]))}
+  ${u1?`<p class=W>${u1} ชิ้นหา STD Leg1 ไม่เจอ (รหัสที่ทำการไม่อยู่ในช่วง postcode)</p>`:''}`;
+  const g2=grp(R2,r=>r.it.ib);
+  $('p2').innerHTML=`<div class=cards>${card('ถึง Pre Alert',R2.length,'a')}${card('เกิน STD (Distance)',R2.filter(r=>r.late).length,'r')}${card('IMPC ที่มีแจ้งเตือน',g2.length)}</div>
+  <h3>แยกตาม IMPC Code</h3>${g2.map(([k,n])=>{const rs=R2.filter(r=>r.it.ib==k).sort((a,b)=>b.days-a.days);return `<details><summary><b>${k}</b> — ${n} ชิ้น (Pre Alert ${rs[0].s.pre} วัน / STD ${rs[0].s.dist} วัน, เกิน STD ${rs.filter(r=>r.late).length})</summary><div class=ids>${rs.slice(0,300).map(r=>`${r.it.id} (${r.days}ว${r.late?' ⚠':''})`).join(' · ')}</div></details>`}).join('')||'<i>ไม่มีชิ้นงานถึงเกณฑ์</i>'}`;
+  const l3=R3.filter(r=>r.late);
+  $('p3').innerHTML=`<div class=cards>${card('ชิ้นที่ประเมิน',R3.length)}${card('Late',l3.length,'r')}${card('Late ที่ยังไม่ EMH/EMI',l3.filter(r=>r.open).length,'r')}${card('On-time %',R3.length?Math.round(100-l3.length/R3.length*1000)/10:0)}</div>
+  <h3>Late แยกตามประเทศปลายทาง — 15 อันดับ</h3>${bars(grp(l3,r=>r.name).slice(0,15))}
+  <h3>ชิ้นที่ยังไม่มี EMH/EMI และเกิน STD Min (สูงสุด 100 ชิ้น)</h3>${tbl(['Item ID','ประเทศ','EMD','วัน (ไม่นับวัน EMD)','STD Min'],l3.filter(r=>r.open).sort((a,b)=>b.days-a.days).slice(0,100).map(r=>[r.it.id,esc(r.name),fm(r.it.emd),`<span class=L>${r.days}</span>`,r.min]))}`;
+}
+// ===== เหตุการณ์ =====
+$('asof').value=key(new Date());
+['d1','d2','asof','cty'].forEach(i=>$(i).onchange=refresh);
+$('zone').onchange=()=>{fillCty();refresh()};$('rl').onclick=load;
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button,.pn').forEach(x=>x.classList.remove('on'));b.classList.add('on');$(b.dataset.t).classList.add('on')});
+load();
+</script></body></html>
